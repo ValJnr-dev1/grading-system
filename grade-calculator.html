@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#581c87">
+    <title>Python Grade Calculator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.25.0/full/pyodide.js"></script>
+    <style>
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+        
+        .animate-slide-in {
+            animation: slideIn 0.5s ease-out;
+        }
+        
+        .animate-pulse-slow {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        .grade-a { @apply bg-gradient-to-br from-green-600 to-green-700 border-green-500; }
+        .grade-b { @apply bg-gradient-to-br from-green-500 to-green-600 border-green-400; }
+        .grade-c { @apply bg-gradient-to-br from-yellow-500 to-yellow-600 border-yellow-400; }
+        .grade-d { @apply bg-gradient-to-br from-orange-500 to-orange-600 border-orange-400; }
+        .grade-f { @apply bg-gradient-to-br from-red-600 to-red-700 border-red-500; }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900 to-violet-900">
+    <div class="min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-8">
+        <div class="w-full max-w-md sm:max-w-lg lg:max-w-xl">
+            <!-- Header -->
+            <div class="text-center mb-6 sm:mb-8">
+                <h1 class="text-3xl sm:text-4xl md:text-5xl font-bold text-white mb-2 tracking-tight">
+                    Grade Calculator
+                </h1>
+                <p class="text-purple-200 text-base sm:text-lg">Powered by Python in your browser</p>
+            </div>
+
+            <!-- Main Card -->
+            <div class="bg-gray-800/50 backdrop-blur-lg rounded-2xl shadow-2xl border border-purple-500/20 p-6 sm:p-8">
+                <!-- Loading Indicator -->
+                <div id="loadingIndicator" class="text-center py-6 sm:py-8">
+                    <div class="inline-flex flex-col sm:flex-row items-center space-y-3 sm:space-y-0 sm:space-x-3">
+                        <div class="w-8 h-8 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
+                        <span class="text-purple-200 font-medium text-sm sm:text-base">Initializing Python engine...</span>
+                    </div>
+                </div>
+
+                <!-- Calculator Form (Hidden Initially) -->
+                <div id="calculatorForm" class="hidden">
+                    <div class="space-y-4 sm:space-y-6">
+                        <!-- Input Field -->
+                        <div>
+                            <label for="scoreInput" class="block text-sm font-medium text-purple-200 mb-2">
+                                Enter your score (0-100)
+                            </label>
+                            <input 
+                                type="number" 
+                                id="scoreInput" 
+                                min="0" 
+                                max="100" 
+                                step="0.1"
+                                placeholder="e.g., 85.5"
+                                class="w-full px-3 sm:px-4 py-3 bg-gray-700/50 border border-purple-500/30 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all duration-200 text-base sm:text-lg"
+                            >
+                        </div>
+
+                        <!-- Error Message -->
+                        <div id="errorMessage" class="hidden bg-red-500/20 border border-red-500/50 rounded-lg p-3 text-red-200 text-sm">
+                            <span id="errorText"></span>
+                        </div>
+
+                        <!-- Check Grade Button -->
+                        <button 
+                            id="checkGradeBtn"
+                            class="w-full bg-gradient-to-r from-purple-600 to-violet-600 hover:from-purple-700 hover:to-violet-700 text-white font-bold py-3 sm:py-4 px-4 sm:px-6 rounded-lg transition-all duration-200 transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 focus:ring-offset-gray-800 text-base sm:text-lg"
+                        >
+                            Check Grade
+                        </button>
+                    </div>
+
+                    <!-- Result Card (Hidden Initially) -->
+                    <div id="resultCard" class="hidden mt-4 sm:mt-6 animate-slide-in">
+                        <div class="rounded-xl p-4 sm:p-6 border-2 text-center">
+                            <div class="text-4xl sm:text-5xl md:text-6xl font-bold text-white mb-2" id="gradeLetter"></div>
+                            <div class="text-lg sm:text-xl text-white/90" id="gradeMessage"></div>
+                            <div class="text-sm text-white/70 mt-2" id="scoreDisplay"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="text-center mt-6 sm:mt-8 text-purple-300/60 text-xs sm:text-sm">
+                <p class="mb-1">Python grading logic runs entirely in your browser</p>
+                <p>Built with Pyodide + Tailwind CSS</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pyodide = null;
+        let isInitialized = false;
+
+        // Python grading function
+        const pythonGradingCode = `
+def calculate_grade(score):
+    """
+    Calculate letter grade based on numeric score.
+    
+    Args:
+        score (float): Score between 0 and 100
+        
+    Returns:
+        tuple: (grade_letter, message)
+    """
+    if not isinstance(score, (int, float)):
+        raise ValueError("Score must be a number")
+    
+    if score < 0 or score > 100:
+        raise ValueError("Score must be between 0 and 100")
+    
+    if score >= 80:
+        return "A", "Excellent work! Outstanding performance!"
+    elif score >= 60:
+        return "B", "Good job! Above average performance!"
+    elif score >= 50:
+        return "C", "Satisfactory work. Room for improvement!"
+    elif score >= 40:
+        return "D", "Passing grade. Consider additional study!"
+    else:
+        return "F", "Needs improvement. Seek additional help!"
+
+# Test the function
+def test_grading():
+    test_cases = [
+        (85, "A"),
+        (65, "B"),
+        (55, "C"),
+        (45, "D"),
+        (35, "F"),
+        (80, "A"),
+        (60, "B"),
+        (50, "C"),
+        (40, "D"),
+        (0, "F")
+    ]
+    
+    for score, expected_grade in test_cases:
+        grade, message = calculate_grade(score)
+        assert grade == expected_grade, f"Score {score}: expected {expected_grade}, got {grade}"
+    
+    return "All tests passed!"
+
+# Run tests
+test_result = test_grading()
+`;
+
+        // Initialize Pyodide
+        async function initializePyodide() {
+            try {
+                pyodide = await loadPyodide();
+                await pyodide.runPython(pythonGradingCode);
+                isInitialized = true;
+                
+                // Hide loading indicator and show form
+                document.getElementById('loadingIndicator').classList.add('hidden');
+                document.getElementById('calculatorForm').classList.remove('hidden');
+            } catch (error) {
+                console.error('Failed to initialize Pyodide:', error);
+                showError('Failed to initialize Python engine. Please refresh the page.');
+            }
+        }
+
+        // Show error message
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            const errorText = document.getElementById('errorText');
+            errorText.textContent = message;
+            errorDiv.classList.remove('hidden');
+            
+            // Hide error after 5 seconds
+            setTimeout(() => {
+                errorDiv.classList.add('hidden');
+            }, 5000);
+        }
+
+        // Hide error message
+        function hideError() {
+            document.getElementById('errorMessage').classList.add('hidden');
+        }
+
+        // Show result with animation
+        function showResult(grade, message, score) {
+            const resultCard = document.getElementById('resultCard');
+            const gradeLetter = document.getElementById('gradeLetter');
+            const gradeMessage = document.getElementById('gradeMessage');
+            const scoreDisplay = document.getElementById('scoreDisplay');
+            const resultContainer = resultCard.querySelector('div');
+            
+            // Set content
+            gradeLetter.textContent = grade;
+            gradeMessage.textContent = message;
+            scoreDisplay.textContent = `Score: ${score}`;
+            
+            // Remove existing grade classes
+            resultContainer.className = 'rounded-xl p-6 border-2 text-center';
+            
+            // Add appropriate grade class
+            switch(grade) {
+                case 'A':
+                    resultContainer.classList.add('grade-a');
+                    break;
+                case 'B':
+                    resultContainer.classList.add('grade-b');
+                    break;
+                case 'C':
+                    resultContainer.classList.add('grade-c');
+                    break;
+                case 'D':
+                    resultContainer.classList.add('grade-d');
+                    break;
+                case 'F':
+                    resultContainer.classList.add('grade-f');
+                    break;
+            }
+            
+            // Show result with animation
+            resultCard.classList.remove('hidden');
+            resultCard.classList.add('animate-slide-in');
+        }
+
+        // Check grade function
+        async function checkGrade() {
+            if (!isInitialized) {
+                showError('Python engine not yet initialized. Please wait...');
+                return;
+            }
+
+            const scoreInput = document.getElementById('scoreInput');
+            const score = parseFloat(scoreInput.value);
+            
+            // Validate input
+            hideError();
+            
+            if (scoreInput.value === '') {
+                showError('Please enter a score');
+                return;
+            }
+            
+            if (isNaN(score)) {
+                showError('Please enter a valid number');
+                return;
+            }
+            
+            if (score < 0 || score > 100) {
+                showError('Score must be between 0 and 100');
+                return;
+            }
+            
+            try {
+                // Run Python function
+                const result = await pyodide.runPython(`
+                    result = calculate_grade(${score})
+                    result
+                `);
+                
+                // Parse result (Pyodide returns a Python tuple as a list)
+                const grade = result.get(0);
+                const message = result.get(1);
+                
+                // Show result
+                showResult(grade, message, score);
+                
+            } catch (error) {
+                console.error('Error calculating grade:', error);
+                showError('An error occurred while calculating your grade');
+            }
+        }
+
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize Pyodide
+            initializePyodide();
+            
+            // Check grade button
+            document.getElementById('checkGradeBtn').addEventListener('click', checkGrade);
+            
+            // Enter key in input field
+            document.getElementById('scoreInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    checkGrade();
+                }
+            });
+            
+            // Clear error when user starts typing
+            document.getElementById('scoreInput').addEventListener('input', () => {
+                hideError();
+                document.getElementById('resultCard').classList.add('hidden');
+            });
+        });
+    </script>
+</body>
+</html>
